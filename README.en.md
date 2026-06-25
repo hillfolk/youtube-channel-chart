@@ -43,20 +43,36 @@ Common tasks live in the `Makefile`; run `make help` to list every target.
 
 ## Usage
 
-### `run` — execute the demo pipeline
+### `run` — execute a situational sample scenario
 
-Runs a four-step demo pipeline (`fetch source → transform → validate → publish`) with progress reporting.
+`run` executes a **situational sample scenario** with progress reporting. With no argument it runs the default `pipeline` scenario; pass a scenario name to run another. Every scenario depends only on the `progress.Reporter` interface, so the same logic renders as a TUI in a terminal and as plain output in CI, unchanged.
 
 ```bash
-# in a terminal, the Bubble Tea TUI is shown
+# list the available scenarios
+go-cli-app-template run --list
+
+# run the default scenario (pipeline) as a TUI
 go-cli-app-template run
 
+# run a specific scenario
+go-cli-app-template run fanout
+
 # force plain output (useful in CI)
-go-cli-app-template run --no-tui
+go-cli-app-template run migrate --no-tui
 ```
+
+| Scenario | Situation | Pattern it demonstrates |
+| --- | --- | --- |
+| `pipeline` | Sequential multi-step work | Four-step pipeline `fetch → transform → validate → publish` |
+| `download` | Single long-running task | One step with a large item count (chunked-download style bar) |
+| `fanout` | Parallel processing | Many workers advancing **one** shared bar (Reporter is concurrency-safe) |
+| `retry` | Transient-failure recovery | Resilient control flow: retry with exponential backoff, then succeed |
+| `failure` | The error path | Fails partway, reports `Fail`, surfaces the error with a non-zero exit code |
+| `migrate` | Large batch job | Multi-phase ETL `export → transform → load → verify` |
 
 | Flag | Description |
 | --- | --- |
+| `--list` | List the available scenarios and exit. |
 | `--no-tui` | Disable the TUI and force plain output to stderr. |
 
 The output mode is selected automatically:
@@ -65,6 +81,68 @@ The output mode is selected automatically:
 - otherwise (pipe, redirect, CI, `--no-tui`) → plain line output to stderr
 
 You can cancel at any time with `q` / `ctrl-c` / `esc`, or `SIGINT` · `SIGTERM`; the cancellation propagates to the handler through `context`.
+
+### `tui` — interactive terminal-program sample
+
+`tui` is a small, keyboard-driven **to-do program**. Where `run` shows a
+**non-interactive** progress TUI driven from the outside, `tui` shows the other
+side of Bubble Tea — an **interactive Model-Update-View loop** whose state
+changes in response to key presses.
+
+```bash
+go-cli-app-template tui
+```
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` (or `k` / `j`) | move the cursor |
+| `space` / `enter` | toggle the selected task |
+| `a` | enter add mode (type a title → `enter` to commit · `esc` to cancel) |
+| `d` / `x` | delete the selected task |
+| `q` / `esc` / `ctrl+c` | quit |
+
+Being interactive, it needs a **terminal (TTY)** and errors out when stdout is
+not one (pipes, redirects, CI). The state transitions (`moveUp`, `toggle`,
+`addTask`, …) are pure functions with no `tea` dependency, so the program logic
+is unit-tested by injecting key presses without ever starting a terminal
+program — see `internal/tui/model_test.go`.
+
+### `growth` — YouTube channel/video growth-story chart (TUI)
+
+`growth` visualises how a specific **YouTube channel or video** has grown over time, right inside the terminal, as a **chart**. It plots metrics (subscribers, views, likes, …) with a Braille line chart and narrates the **growth story** alongside it: when round-number milestones were crossed, the single biggest day, and the average daily gain.
+
+```bash
+# Explore immediately with no API key — deterministic sample data
+go-cli-app-template growth --demo
+
+# A real channel/video (handle, channel id, video id, or full URL all work)
+go-cli-app-template growth @mkbhd
+go-cli-app-template growth "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+go-cli-app-template growth UCBJycsmduvYEL83R_U4JriQ @LinusTechTips   # several at once
+
+# Static report instead of the interactive TUI (CI / pipes)
+go-cli-app-template growth --demo --no-tui
+```
+
+| Key | Action |
+| --- | --- |
+| `←` / `→` (or `h` / `l`) | switch metric (subscribers ↔ views ↔ …) |
+| `tab` / `[` / `]` | switch between targets |
+| `1`–`4` or `r` | switch time range (All · 90d · 30d · 7d) |
+| `q` / `esc` / `ctrl+c` | quit |
+
+| Flag | Description |
+| --- | --- |
+| `--demo` | use generated sample data, no API key (auto-on when no target/key is given). |
+| `--no-tui` | print a static report instead of the interactive TUI. |
+| `--record` | persist each run's snapshot to disk to accumulate a time series. |
+| `--metric` | metric to focus first (`subscribers`/`views`/`videos`/`likes`/`comments`). |
+| `--api-key` | YouTube Data API key (or set `YOUTUBE_API_KEY`). |
+| `--data-dir` | where histories are stored (default: `ytgrowth/` under the user config dir). |
+
+> **About the data source.** The official YouTube Data API only returns *current* statistics, never a historical time series. A real growth history is therefore built up by running with `--record` **once per day over time**, accumulating snapshots (the first run is a single point; later runs fill in the curve). To explore the UI with no key, use `--demo` — it deterministically generates a complete sample history with no network and no key.
+
+`internal/youtube` owns the data source (`Provider`), `internal/chart` owns rendering (Braille canvas, line chart, sparkline), and `internal/growthtui` owns the pure Model-Update-View. Just like `progress.Reporter` separates TUI from plain output, the same chart code draws both demo and live-API data unchanged.
 
 ### `version` — print build info
 
@@ -101,20 +179,41 @@ make release-snapshot   # local GoReleaser snapshot
 ├── cmd/
 │   ├── root.go                  # root Cobra command
 │   ├── run.go                   # run subcommand + TTY detection / fallback
+│   ├── tui.go                   # tui subcommand — interactive TUI entry point
+│   ├── growth.go                # growth subcommand — YouTube growth-chart TUI entry point
 │   └── version.go               # version subcommand + ldflags build metadata
 ├── app/
 │   ├── app.go                   # app-wide state holder (placeholder)
 │   ├── handler/
-│   │   └── handler.go           # SampleHandler — demo pipeline logic
+│   │   ├── handler.go           # SampleHandler — demo pipeline logic
+│   │   └── scenarios.go         # situational sample scenario registry + handlers
 │   └── client/
 │       └── client.go            # resty-based HTTP client wrapper
 ├── internal/
-│   └── progress/
-│       ├── reporter.go          # Reporter / Handler interfaces, Step model
-│       ├── events.go            # Bubble Tea message types
-│       ├── plain.go             # PlainReporter — plain line output
-│       ├── tui.go               # Model (MVU) + TUIReporter — Bubble Tea TUI
-│       └── recording.go         # RecordingReporter — event-recording Reporter for tests
+│   ├── progress/
+│   │   ├── reporter.go          # Reporter / Handler interfaces, Step model
+│   │   ├── events.go            # Bubble Tea message types
+│   │   ├── plain.go             # PlainReporter — plain line output
+│   │   ├── tui.go               # Model (MVU) + TUIReporter — Bubble Tea TUI
+│   │   └── recording.go         # RecordingReporter — event-recording Reporter for tests
+│   ├── tui/                     # interactive terminal-program sample
+│   │   ├── model.go             # interactive Model + pure state transitions (tested)
+│   │   └── view.go              # lipgloss rendering (View)
+│   ├── youtube/                 # YouTube domain — Provider (demo/API), snapshot store, growth analysis
+│   │   ├── types.go             # Target/Snapshot/Series/History models
+│   │   ├── provider.go          # Provider interface (data-source seam)
+│   │   ├── demo.go              # deterministic synthetic data generator (no key)
+│   │   ├── api.go               # YouTube Data API v3 client (accumulates snapshots)
+│   │   ├── store.go             # per-target history JSON persistence (atomic)
+│   │   └── story.go             # growth-story analysis (milestones, biggest jump, per-day)
+│   ├── chart/                   # terminal chart renderer (no external deps)
+│   │   ├── canvas.go            # Braille dot canvas (2×4 sub-cell, Bresenham lines)
+│   │   ├── linechart.go         # line chart with axes and ticks
+│   │   ├── sparkline.go         # single-line sparkline
+│   │   └── format.go            # number abbreviation (1.2K/3.4M) + delta formatting
+│   └── growthtui/               # interactive YouTube growth-chart TUI
+│       ├── model.go             # Model + pure state transitions (metric/target/range)
+│       └── view.go              # screen rendering + static report (RenderStatic)
 ├── Makefile                     # build/test/lint/release targets
 ├── Dockerfile                   # distroless nonroot multi-stage image
 ├── .goreleaser.yaml             # GoReleaser release config
@@ -151,7 +250,7 @@ The `Handler` (work logic) only needs to know the `Reporter` interface. There ar
 
 ### Adding your own logic
 
-Use `SampleHandler` in `app/handler/handler.go` as a reference: write a handler that calls the `Reporter`, add a new subcommand under `cmd/`, and wire it up. If you need to call an external API, use the resty wrapper in `app/client`.
+Use the scenarios in `app/handler/scenarios.go` as a reference: write a handler that only needs to implement `Handle(ctx, Reporter) error`, then add one line to the `scenarios` registry in `scenarios.go` to expose it via `run <name>` / `run --list`. Add a new subcommand under `cmd/` if you need one. If you need to call an external API, use the resty wrapper in `app/client`.
 
 ```go
 client := client.NewClient("https://api.example.com")
