@@ -1,0 +1,94 @@
+# GoReleaser configuration. Validate with `goreleaser check`.
+# Build a local snapshot with `make release-snapshot`.
+version: 2
+
+project_name: go-cli-app-template
+
+before:
+  hooks:
+    - go mod tidy
+    - sh ./scripts/completions.sh
+
+builds:
+  - id: go-cli-app-template
+    main: .
+    binary: go-cli-app-template
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/OWNER/go-cli-app-template/cmd.version={{.Version}}
+      - -X github.com/OWNER/go-cli-app-template/cmd.commit={{.Commit}}
+      - -X github.com/OWNER/go-cli-app-template/cmd.date={{.Date}}
+
+archives:
+  - id: default
+    formats:
+      - tar.gz
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - README.md
+      - README.en.md
+      - LICENSE*
+      - completions/*
+
+nfpms:
+  - id: packages
+    package_name: go-cli-app-template
+    maintainer: OWNER <owner@example.com>
+    description: A CLI application template with a Bubble Tea progress TUI.
+    license: MIT
+    formats:
+      - deb
+      - rpm
+      - apk
+    contents:
+      - src: ./completions/go-cli-app-template.bash
+        dst: /usr/share/bash-completion/completions/go-cli-app-template
+        file_info:
+          mode: 0644
+      - src: ./completions/go-cli-app-template.fish
+        dst: /usr/share/fish/vendor_completions.d/go-cli-app-template.fish
+        file_info:
+          mode: 0644
+      - src: ./completions/go-cli-app-template.zsh
+        dst: /usr/share/zsh/site-functions/_go-cli-app-template
+        file_info:
+          mode: 0644
+
+# Homebrew tap (cask). Disabled (skip_upload) by default because it requires an
+# existing OWNER/homebrew-tap repository. Remove skip_upload to enable.
+homebrew_casks:
+  - name: go-cli-app-template
+    repository:
+      owner: OWNER
+      name: homebrew-tap
+    homepage: https://github.com/OWNER/go-cli-app-template
+    description: A CLI application template with a Bubble Tea progress TUI.
+    skip_upload: true
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+release:
+  draft: true
